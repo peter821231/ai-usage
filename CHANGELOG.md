@@ -1,5 +1,13 @@
 # AI Usage changelog
 
+## 0.1.25 — 2026-11-30 (Preview)
+
+- Read the Google One AI credit balance from Antigravity and show it in the
+  dashboard, status bar summary and hover.
+- Add a default-on **Google One AI credit balance** setting for the status bar
+  summary. Keep the full balance available in the dashboard and hover.
+- Refresh Antigravity on demand even while another provider is still updating.
+
 ## 0.1.22 — 2026-11-25 (Preview)
 
 - Restore Antigravity quota readings in WSL by using the loopback connection

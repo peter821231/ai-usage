@@ -11,6 +11,7 @@ const LABEL_KEYS = new Set([
     'antigravity.statusBar.geminiFiveHour', 'antigravity.statusBar.geminiWeekly',
     'antigravity.statusBar.claudeGptFiveHour', 'antigravity.statusBar.claudeGptWeekly',
     'antigravity.statusBar.argonWeekly', 'antigravity.statusBar.otherWindows',
+    'antigravity.statusBar.googleOneAiCredits',
     'claudeCode.timeoutSeconds', 'claudeCode.enterpriseResetSchedule'
 ]);
 const NEEDS = Object.fromEntries(

@@ -7,6 +7,7 @@ const { AgyClient } = require('../src/agyClient');
 test('uses the active IDE endpoint without process credentials and invalidates quota cache when its session changes', async () => {
     let token = 'fixture-first-session';
     let statusCode = 200;
+    let creditAmount = '2100';
     const requests = [];
     const server = http.createServer((req, res) => {
         const method = req.url.split('/').at(-1);
@@ -16,7 +17,10 @@ test('uses the active IDE endpoint without process credentials and invalidates q
             return res.end();
         }
         const data = method === 'GetUserStatus'
-            ? { userStatus: { email: 'fixture@example.invalid' } }
+            ? { userStatus: {
+                email: 'fixture@example.invalid',
+                userTier: { availableCredits: [{ creditType: 'GOOGLE_ONE_AI', creditAmount }] }
+            } }
             : { response: { groups: [{ displayName: 'New pool', buckets: [{ displayName: 'Weekly', remainingFraction: 0.45 }] }] } };
         res.end(JSON.stringify(data));
     });
@@ -29,10 +33,14 @@ test('uses the active IDE endpoint without process credentials and invalidates q
 
         const status = await client.getStatus();
         assert.ok(status);
+        assert.equal(status.aiCreditsRemaining, 2100);
         assert.equal(client.server.kind, 'ide-extension');
         const first = await client.getLimits(status);
         assert.equal(first[0].windows[0].remainingPct, 45);
-        assert.deepEqual(await client.getLimits(await client.getStatus()), first);
+        creditAmount = '1953';
+        const refreshed = await client.getStatus();
+        assert.equal(refreshed.aiCreditsRemaining, 1953);
+        assert.deepEqual(await client.getLimits(refreshed), first);
         assert.deepEqual(requests, ['GetUserStatus', 'RetrieveUserQuotaSummary', 'GetUserStatus']);
 
         api.csrfToken = token = 'fixture-second-session';

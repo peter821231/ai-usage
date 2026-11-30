@@ -116,15 +116,16 @@ generate a template and add another language.
   verified against the official Usage UI; they are not confirmed quota balances.
 - The status bar hover groups quota windows with a status dot, a segmented
   progress bar, the selected percentage and the reset time.
-- Antigravity's status summary defaults to **Gemini Models 5-hour / Weekly** and
-  **Gemini 4 Argon Weekly** whenever those windows are reported. Turn on
+- Antigravity's status summary defaults to **Gemini Models 5-hour / Weekly**,
+  **Gemini 4 Argon Weekly**, and the **Google One AI credit balance** when available. Turn on
   **Other quota windows** to include additional source-reported windows in the
   summary. The hover and dashboard display all reported windows.
 - One status bar summary and a detailed panel. Percentages default to **used**;
   the panel also shows **remaining**. Conversation context is an optional,
   separate detail section, off by default.
-- Missing readings are **Unknown**. Failed queries retain the last successful
-  reading and show an error. Stale readings stay visible with their source time.
+- Missing readings are **Unknown**. Failed quota or spend queries can retain the
+  last successful reading with an error and its source time. The Google One AI
+  credit balance is **Unknown** if Antigravity account status is unavailable.
   Passing a reset time never rewrites an observation to 0% or 100%.
 - Absolute reset times, countdowns and timezone are explicit. For this verified
   Enterprise monthly plan, when the CLI omits a reset, the next UTC calendar-month
@@ -263,12 +264,12 @@ Settings use only `nexusAiUsage.*`:
 - `refresh.pauseWhenUnfocused`: pause regular checks in the background.
 - `context.show`: optional conversation-context section; off by default.
 - `statusBar.show`, plus each provider's `enable` and `showInStatusBar`. When
-  `showInStatusBar` is unset, the provider appears once quota or spend data is
+  `showInStatusBar` is unset, the provider appears once quota, spend or AI credit data is
   available. An explicit setting overrides automatic visibility.
 - `statusBar.compact`: show only the quota gauge icon. Off by default.
-- Under `antigravity.statusBar.*`, `geminiFiveHour`, `geminiWeekly` and `argonWeekly`
-  are on by default. `claudeGptFiveHour`, `claudeGptWeekly` and `otherWindows`
-  are off by default.
+- Under `antigravity.statusBar.*`, `geminiFiveHour`, `geminiWeekly`, `argonWeekly`
+  and `googleOneAiCredits` are on by default. `claudeGptFiveHour`, `claudeGptWeekly`
+  and `otherWindows` are off by default.
 - `claudeCode.timeoutSeconds`: 15, 30, 45 (default) or 60 seconds.
 - `claudeCode.enterpriseResetSchedule`: `monthlyUtc` (verified monthly UTC rule)
   or `unknown` (source-only). Rule-derived dates are visibly labelled.
@@ -276,7 +277,7 @@ Settings use only `nexusAiUsage.*`:
 Status bar markers: `~` stale, `!` error/unsupported money, `?` missing quota.
 Only providers included in the status bar affect its warning background. Hiding
 every provider hides the item; the hover still offers full monitored details.
-The Antigravity summary includes reported windows that match your selections.
+The Antigravity summary includes reported quota windows and AI credits that match your selections.
 A reported window with a missing percentage displays **Unknown**. Deselect
 every option to omit Antigravity from the bar.
 

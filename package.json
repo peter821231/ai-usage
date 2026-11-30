@@ -2,7 +2,7 @@
   "name": "nexus-ai-usage",
   "displayName": "%manifest.displayName%",
   "description": "%manifest.description%",
-  "version": "0.1.22",
+  "version": "0.1.25",
   "publisher": "nexus-ai-usage-local",
   "license": "MIT",
   "repository": {
@@ -285,6 +285,12 @@
             "default": false,
             "description": "%manifest.setting.antigravity.statusBar.otherWindows.description%",
             "order": 8
+          },
+          "nexusAiUsage.antigravity.statusBar.googleOneAiCredits": {
+            "type": "boolean",
+            "default": true,
+            "description": "%manifest.setting.antigravity.statusBar.googleOneAiCredits.description%",
+            "order": 9
           }
         }
       },

@@ -187,6 +187,53 @@ test('Chinese status summaries use stable identities and retain every quota in t
     assert.doesNotMatch(items[0].tooltip.value, /\[unsafe\]\(command:evil\)/);
 });
 
+test('status bar and hover show the same Google One balance independently of percentage mode', () => {
+    const { StatusBar, AG_STATUS_WINDOWS, items } = load();
+    const bar = new StatusBar();
+    const v = localizeView(view(), createI18n('zh-TW'));
+    const antigravity = v.providers[0];
+    antigravity.aiCredits = { remaining: 1250, observedAt: now };
+
+    for (const mode of ['used', 'left']) {
+        bar.update({ ...v, percentMode: mode });
+        assert.match(items[0].text, /AG 餘 1,250 點 · Gemini/);
+        assert.match(items[0].tooltip.value, /Google One AI 點數餘額 &ensp; \*\*1,250\*\*/);
+    }
+    bar.update(v, { compact: true });
+    assert.equal(items[0].text, '$(dashboard)');
+    assert.match(items[0].accessibilityInformation.label, /餘 1,250 點/);
+    assert.match(items[0].tooltip.value, /Google One AI 點數餘額 &ensp; \*\*1,250\*\*/);
+
+    const antigravityWindows = Object.fromEntries(AG_STATUS_WINDOWS.map(({ key }) => [key, false]));
+    antigravity.error = 'Quota summary is unavailable';
+    bar.update(v, { antigravityWindows });
+    assert.match(items[0].text, /AG 餘 1,250 點/);
+    assert.doesNotMatch(items[0].text, /Gemini/);
+    assert.doesNotMatch(items[0].text, /AG[^|]*!/);
+    assert.match(items[0].tooltip.value, /Quota summary is unavailable/);
+    bar.update(v, { antigravityWindows, hidden: ['claude', 'codex'] });
+    assert.equal(items[0].accessibilityInformation.label, 'AG 餘 1,250 點');
+    assert.equal(items[0].backgroundColor, undefined);
+    antigravity.error = '';
+    bar.update(v, { showAntigravityAiCredits: false });
+    assert.doesNotMatch(items[0].text, /餘 1,250 點/);
+    assert.match(items[0].text, /AG Gemini/);
+    assert.doesNotMatch(items[0].accessibilityInformation.label, /餘 1,250 點/);
+    assert.match(items[0].tooltip.value, /Google One AI 點數餘額 &ensp; \*\*1,250\*\*/);
+    bar.update(v, { antigravityWindows, showAntigravityAiCredits: false });
+    assert.doesNotMatch(items[0].text, /\bAG\b/);
+
+    antigravity.groups = [];
+    antigravity.aiCredits.remaining = 0;
+    bar.update(v);
+    assert.match(items[0].text, /AG 餘 0 點/);
+    assert.match(items[0].tooltip.value, /Google One AI 點數餘額 &ensp; \*\*0\*\*/);
+    antigravity.aiCredits = null;
+    bar.update(v);
+    assert.doesNotMatch(items[0].text, /\bAG\b/);
+    assert.match(items[0].tooltip.value, /Google One AI 點數餘額 &ensp; \*\*未知\*\*/);
+});
+
 test('unselected Antigravity windows do not color the selected summary', () => {
     const { StatusBar, items } = load();
     const bar = new StatusBar();

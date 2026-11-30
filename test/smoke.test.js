@@ -17,11 +17,13 @@ test('activation wires isolated commands; updates all three providers without to
     let codexLimits = null;
     let codexAppLimits = null;
     let codexAppError = false;
+    let codexAppPending;
     let codexSessionReads = 0;
     let antigravityPending;
     const argon = { id: 'argon', name: 'Gemini 4 Argon', windows: [{ id: 'wk', name: 'Weekly', remainingPct: 93 }] };
     let antigravityGroups = [argon];
     let antigravityEmail = 'private@example.com';
+    let aiCreditsRemaining = 2100;
     const officialAntigravity = { isActive: false, exports: { port: 1234, csrfToken: 'private fixture token' } };
     let provider;
     let receiver;
@@ -85,7 +87,7 @@ test('activation wires isolated commands; updates all three providers without to
             assert.equal(getOfficialApi(), officialAntigravity.exports);
         }
         async getStatus() {
-            return { email: antigravityEmail, planName: 'Pro' };
+            return { email: antigravityEmail, planName: 'Pro', aiCreditsRemaining };
         }
         async getLimits() {
             await antigravityPending;
@@ -108,6 +110,7 @@ test('activation wires isolated commands; updates all three providers without to
         './codexAppServer': {
             findCodexCommand: () => '/fixture/codex',
             fetchCodexLimits: async () => {
+                await codexAppPending;
                 if (codexAppError) throw Error('private diagnostic');
                 return codexAppLimits;
             }
@@ -165,6 +168,8 @@ test('activation wires isolated commands; updates all three providers without to
         assert.equal(state.providers.length, 3);
         assert.equal(state.providers[1].spend.used, 35.14);
         assert.ok(state.providers[0].groups.some((g) => g.label === 'Gemini 4 Argon'));
+        assert.equal(state.providers[0].aiCredits.remaining, 2100);
+        assert.ok(Number.isFinite(state.providers[0].aiCredits.observedAt));
         assert.doesNotMatch(JSON.stringify(state), /private@example/);
         const settingValue = (key) => posted.at(-1).state.settings.flatMap((group) => group.items)
             .find((item) => item.key === key).value;
@@ -232,6 +237,19 @@ test('activation wires isolated commands; updates all three providers without to
         unblockAntigravity();
         await Promise.all([slowRefresh, manualRefresh]);
 
+        let unblockCodex;
+        codexAppPending = new Promise((resolve) => { unblockCodex = resolve; });
+        const pendingRefresh = monitor.refresh();
+        await monitor.readAntigravity();
+        aiCreditsRemaining = 1953;
+        const creditsRefresh = monitor.onMessage({ type: 'refresh' });
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(posted.at(-1).state.providers[0].aiCredits.remaining, 1953);
+        unblockCodex();
+        await Promise.all([pendingRefresh, creditsRefresh]);
+        aiCreditsRemaining = 2100;
+        await monitor.readAntigravity();
+
         await monitor.onMessage({ type: 'setSetting', key: 'antigravity.statusBar.argonWeekly', value: false });
         monitor.render();
         assert.equal(settings.get('antigravity.statusBar.argonWeekly'), false);
@@ -255,6 +273,16 @@ test('activation wires isolated commands; updates all three providers without to
             assert.match(barItem.tooltip.value, /Gemini 4 Argon/);
         }
         const antigravity = () => posted.at(-1).state.providers.find((p) => p.id === 'antigravity');
+        const showAiCredits = 'antigravity.statusBar.googleOneAiCredits';
+        assert.equal(settingValue(showAiCredits), true);
+        for (const visible of [false, true]) {
+            await monitor.onMessage({ type: 'setSetting', key: showAiCredits, value: visible });
+            configurationChanged({ affectsConfiguration: (key) => ['nexusAiUsage', `nexusAiUsage.${showAiCredits}`].includes(key) });
+            assert.equal(settingValue(showAiCredits), visible);
+            assert.equal(barItem.text.includes('AI credits 2,100 left'), visible);
+            assert.match(barItem.tooltip.value, /Google One AI credit balance &ensp; \*\*2,100\*\*/);
+            assert.equal(antigravity().aiCredits.remaining, 2100);
+        }
         const otherWindows = 'antigravity.statusBar.otherWindows';
         await monitor.onMessage({ type: 'setSetting', key: 'antigravity.statusBar.argonWeekly', value: true });
         antigravityGroups = [
@@ -275,23 +303,29 @@ test('activation wires isolated commands; updates all three providers without to
         assert.doesNotMatch(barItem.text, /Gemini|Argon/);
         assert.match(barItem.tooltip.value, /Gemini Models/);
         antigravityGroups = [];
+        aiCreditsRemaining = 0;
         await monitor.readAntigravity();
         assert.deepEqual(antigravity().groups, []);
+        assert.equal(antigravity().aiCredits.remaining, 0);
         assert.equal(antigravity().error, '');
         assert.match(antigravity().notice, /no active quota windows/);
-        assert.doesNotMatch(barItem.text, /\bAG\b/);
+        assert.match(barItem.text, /AG AI credits 0 left/);
 
         antigravityEmail = '';
         antigravityGroups = [argon];
+        aiCreditsRemaining = null;
         await monitor.readAntigravity();
         assert.equal(antigravity().groups[0].label, 'Gemini 4 Argon');
+        assert.equal(antigravity().aiCredits, null);
         antigravityEmail = 'private@example.com';
         antigravityGroups = null;
+        aiCreditsRemaining = 1800;
         await monitor.readAntigravity();
         assert.deepEqual(antigravity().groups, []);
+        assert.equal(antigravity().aiCredits.remaining, 1800);
         assert.equal(monitor.snapshots.antigravity.observedAt, null);
 
-        assert.equal(refreshes, 0, 'Changing compact mode must not query any provider');
+        assert.equal(refreshes, 0, 'Changing status bar display must not query any provider');
         await monitor.onMessage({ type: 'setSetting', key: 'display.language', value: 'zh-TW' });
         configurationChanged({ affectsConfiguration: (key) => ['nexusAiUsage', 'nexusAiUsage.display.language'].includes(key) });
         assert.equal(refreshes, 0, 'Changing language must not query any provider');

@@ -41,6 +41,7 @@
             p.spend?.observedAt ||
             p.observedAt ||
             p.groups.flatMap((g) => g.rows).find((r) => r.observedAt)?.observedAt ||
+            p.aiCredits?.observedAt ||
             null
         );
     }
@@ -236,7 +237,7 @@
         const text = el('span', 'provider-label');
         text.append(el('span', 'provider-title', p.title));
         const rows = p.groups.flatMap((g) => g.rows);
-        const hasData = typeof p.spend?.used === 'number' || rows.some((r) => r.usedPct !== null)
+        const hasData = typeof p.spend?.used === 'number' || Boolean(p.aiCredits) || rows.some((r) => r.usedPct !== null)
             || (p.id === 'antigravity' && Boolean(p.observedAt));
         const issue = p.error || p.spend?.status === 'unsupported';
         const stale = p.spend?.stale || rows.some((r) => r.stale && !r.recordedOnly && r.usedPct !== null);
@@ -263,8 +264,18 @@
         const body = el('div', 'card-body');
         body.id = `body-${p.id}`;
         body.hidden = isCollapsed;
-        if (p.error) body.append(el('p', 'problem', t('error.retained', { error: p.error })));
+        if (p.error) {
+            const message = p.errorKey === 'error.agy.unavailable' ? p.error : t('error.retained', { error: p.error });
+            body.append(el('p', 'problem', message));
+        }
         if (p.notice) body.append(el('p', 'problem', p.notice));
+        if (p.id === 'antigravity') {
+            const line = el('div', 'credit-line');
+            const amount = el('strong', '', creditCount(p.aiCredits?.remaining));
+            if (p.aiCredits) amount.title = t('credits.googleOneFetchedAt', { time: stamp(p.aiCredits.observedAt) });
+            line.append(el('span', '', t('credits.googleOne')), amount);
+            body.append(line);
+        }
         if (p.spend && p.primaryMetric !== 'quota') body.append(spend(p.spend));
         let count = 0;
         for (const g of p.groups) {

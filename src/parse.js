@@ -45,6 +45,17 @@ function num(v) {
     return typeof v === 'number' && isFinite(v) ? v : null;
 }
 
+function googleOneAiCreditBalance(userTier) {
+    const entries = userTier?.availableCredits;
+    if (!Array.isArray(entries)) return null;
+    const entry = entries.find((item) => item?.creditType === 'GOOGLE_ONE_AI' || item?.creditType === 1);
+    if (!entry) return null;
+    // creditAmount is a proto3 int64. Its default zero may be omitted and JSON can encode it as a string.
+    const { creditAmount = 0 } = entry;
+    const amount = typeof creditAmount === 'string' && /^\d+$/.test(creditAmount) ? Number(creditAmount) : creditAmount;
+    return Number.isSafeInteger(amount) && amount >= 0 ? amount : null;
+}
+
 // Arg ports first; anything the pid does not actually listen on is dropped.
 function orderPorts(argPorts, listening) {
     if (!listening || !listening.length) return { ports: argPorts.slice(), verified: false };
@@ -117,6 +128,7 @@ function parseUserStatus(raw) {
         email: str(us.email, 320),
         name: str(us.name, 200),
         planName: str(pi.planName, 60) || (us.userTier && str(us.userTier.name, 60)) || 'Unknown',
+        aiCreditsRemaining: googleOneAiCreditBalance(us.userTier),
         credits,
         pools,
         modelLabels

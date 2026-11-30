@@ -29,12 +29,13 @@ test('only known enum and boolean settings may be changed by a webview', () => {
     assert.equal(panel.flatMap((g) => g.items).find((i) => i.key === 'context.show').value, false);
 });
 
-test('Antigravity summary defaults select both Gemini windows and independent Argon; choices are validated', () => {
+test('Antigravity summary defaults select Gemini, Argon and Google One credits', () => {
     const items = settingsView(() => undefined).find((g) => g.title === 'Antigravity').items;
     const choices = items.filter((i) => i.key.startsWith('antigravity.statusBar.'));
-    assert.equal(choices.length, 6);
+    assert.equal(choices.length, 7);
     assert.deepEqual(choices.filter((i) => i.value).map((i) => i.key), [
-        'antigravity.statusBar.geminiFiveHour', 'antigravity.statusBar.geminiWeekly', 'antigravity.statusBar.argonWeekly'
+        'antigravity.statusBar.geminiFiveHour', 'antigravity.statusBar.geminiWeekly', 'antigravity.statusBar.argonWeekly',
+        'antigravity.statusBar.googleOneAiCredits'
     ]);
     for (const choice of choices) {
         assert.equal(isValidSetting(choice.key, false), true);
