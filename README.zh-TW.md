@@ -85,9 +85,9 @@ Codex 的 **Last recorded（最近記錄）** 保留事件原始時間；一般�
 - **Codex**：即使 Codex 閒置，仍會向官方 Codex App Server 查詢帳戶額度與重設時間。本機工作階段記錄可供備援。
 - 精簡的 AG / CC / CX 服務卡片，內含額度長條圖與重設倒數；卡片可收合，並在重新整理或重新載入網頁檢視後保留收合狀態。縮小標頭留白、列高與區塊間距，讓側邊欄能顯示更多用量，同時保留額度標籤、重設資訊，以及分開呈現的預算與對話脈絡。完整來源時間與確切重設時間，仍可在各卡片的 **Source & reset details（來源與重設詳細資訊）** 中展開檢視。模型標籤與 Antigravity 內部點數欄位無須額外查詢即可讀取；點數欄位的意義與尺度尚未和官方用量介面核對，不能視為已確認的可用額度。
 - 狀態列的懸停提示提供精簡用量圖表，以及已用／剩餘數值。
-- Antigravity 狀態摘要預設顯示來源有回報的 **Gemini 模型 5 小時／每週** 以及 **Gemini 4 Argon 每週**。開啟「其他額度時段」可在摘要加入自動偵測到的額度時段。懸停提示和儀表板會顯示來源回報的所有時段。
+- Antigravity 狀態摘要預設顯示來源回報的 **Gemini 模型 5 小時／每週**、**Gemini 4 Argon 每週**與 **Google One AI 點數餘額**。開啟「其他額度時段」可在摘要加入自動偵測到的額度時段。懸停提示和儀表板會顯示來源回報的所有時段。
 - 提供單一狀態列摘要與詳細面板。百分比預設顯示**已用**，面板也會顯示**剩餘**。對話脈絡是可選的獨立詳細資訊區塊，預設關閉。
-- 缺少讀數時顯示 **Unknown**。查詢失敗會保留最近一次成功的讀數並顯示錯誤。過時讀數仍會顯示，並附上來源時間。超過重設時間不會自動將觀測值改成 0% 或 100%。
+- 缺少讀數時顯示 **未知**。額度或支出查詢失敗時，可以保留最近一次有效讀數並附上錯誤與來源時間。無法取得 Antigravity 帳戶狀態時，Google One AI 點數餘額會顯示 **未知**。超過重設時間不會自動將觀測值改成 0% 或 100%。
 - 明確顯示確切重設時間、倒數與時區。對已驗證的 Enterprise 月方案，若 CLI 未提供重設時間，會依讀數時間計算下一個 UTC 曆月的起點，並標示為 **official monthly rule（官方每月規則）**，不會將其呈現為 CLI 回傳的重設時間戳記。
 
 此版本未啟用帳戶切換、登入流程、其他服務提供者、雲端服務、遙測、用量消耗速度預測或通知。
@@ -197,15 +197,15 @@ Pro / Max 與 Team 仍待使用已登入的帳戶實際比對。
 - `refresh.activeInterval`：30 秒、1 分鐘、2 分鐘或 5 分鐘。
 - `refresh.pauseWhenUnfocused`：在背景時暫停定期檢查。
 - `context.show`：可選的對話脈絡區塊，預設關閉。
-- `statusBar.show`，以及各服務的 `enable` 與 `showInStatusBar`。未設定 `showInStatusBar` 時，讀到額度或支出資料後，該服務會自動顯示。手動設定優先。
+- `statusBar.show`，以及各服務的 `enable` 與 `showInStatusBar`。未設定 `showInStatusBar` 時，讀到額度、支出或 AI 點數後，該服務會自動顯示。手動設定優先。
 - `statusBar.compact`：只顯示額度儀表圖示，預設關閉。
-- `antigravity.statusBar.*` 下的 `geminiFiveHour`、`geminiWeekly`、`argonWeekly` 預設開啟。`claudeGptFiveHour`、`claudeGptWeekly` 和 `otherWindows` 預設關閉。
+- `antigravity.statusBar.*` 下的 `geminiFiveHour`、`geminiWeekly`、`argonWeekly` 和 `googleOneAiCredits` 預設開啟。`claudeGptFiveHour`、`claudeGptWeekly` 和 `otherWindows` 預設關閉。
 - `claudeCode.timeoutSeconds`：15、30、45（預設）或 60 秒。
 - `claudeCode.enterpriseResetSchedule`：`monthlyUtc`（已驗證的每月 UTC 規則）或 `unknown`（僅採用來源）。依規則推算的日期會明確標示。
 
 狀態列標記：`~` 代表過時、`!` 代表錯誤／不支援的金額格式、`?` 代表缺少額度。
 只有納入狀態列的服務會影響警示背景。隱藏所有服務時，狀態列項目也會隱藏；項目的懸停提示提供完整監看資訊。
-Antigravity 摘要顯示符合設定且來源有回報的時段。來源有回報時段但缺少百分比時，顯示 **Unknown（未知）**。取消勾選所有時段，即可從狀態列隱藏 Antigravity。
+Antigravity 摘要顯示使用者選取並由來源回報的額度時段及 AI 點數。來源有回報時段但缺少百分比時，顯示 **Unknown（未知）**。取消勾選所有摘要項目，即可從狀態列隱藏 Antigravity。
 
 狀態列空間由 IDE 與其他擴充套件共用，能顯示多少內容取決於寬度、字型／縮放比例及其他項目。
 此擴充套件不宣稱有固定的字元數上限，也不會默默截斷數值。請選擇需要的摘要。

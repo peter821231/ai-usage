@@ -61,6 +61,22 @@ test('parseUserStatus rejects junk', () => {
     assert.strictEqual(p.parseUserStatus({}), null);
 });
 
+test('Google One balance uses only its typed credit entry and distinguishes zero from unknown', () => {
+    const balance = (...availableCredits) => p.parseUserStatus({
+        userStatus: { ...SAMPLE.userStatus, userTier: { availableCredits } }
+    }).aiCreditsRemaining;
+
+    assert.strictEqual(balance(null, { creditType: 'OTHER_CREDIT', creditAmount: '5000' }, {
+        creditType: 'GOOGLE_ONE_AI', creditAmount: '2100'
+    }), 2100);
+    assert.strictEqual(balance({ creditType: 1 }), 0);
+    assert.strictEqual(balance({ creditType: 'GOOGLE_ONE_AI', creditAmount: 0 }), 0);
+    assert.strictEqual(balance({ creditType: 'OTHER_CREDIT', creditAmount: 50 }), null);
+    assert.strictEqual(balance({ creditType: 'GOOGLE_ONE_AI', creditAmount: '9007199254740992' }), null);
+    assert.strictEqual(balance({ creditType: 'GOOGLE_ONE_AI', creditAmount: -30 }), null);
+    assert.strictEqual(p.parseUserStatus(SAMPLE).aiCreditsRemaining, null);
+});
+
 test('parseProcessLines finds agy and language server with ports', () => {
     const text = [
         '5876 C:\\Users\\x\\.gemini\\bin\\agy.exe --hub --hub-port=61866 --csrf_token=abc-123 --add-dir=c:\\repo',

@@ -15,13 +15,15 @@ const AG_STATUS_WINDOWS = [
 ];
 const english = createI18n('en');
 const translator = (view) => view.i18n ? createTranslator(view.i18n) : english;
-function selectStatusProvider(provider, choices = {}) {
+function selectStatusProvider(provider, choices = {}, showAiCredits = true) {
     if (provider.id !== 'antigravity') return provider;
     const enabled = new Set(AG_STATUS_WINDOWS.filter((choice) =>
         typeof choices[choice.key] === 'boolean' ? choices[choice.key] : choice.default
     ).map((choice) => choice.key));
     return {
         ...provider,
+        aiCredits: showAiCredits ? provider.aiCredits : null,
+        error: enabled.size ? provider.error : '',
         groups: provider.groups.map((group) => ({
             ...group,
             rows: group.rows.filter((row) => {
@@ -57,6 +59,9 @@ function summary(provider, mode, i18n = english) {
     const values = spend ? [
         `${amount(spend.used, spend.currency, i18n)} / ${spend.limit === null ? i18n.unknown() : i18n.number(spend.limit, { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     ] : [];
+    if (Number.isFinite(provider.aiCredits?.remaining)) {
+        values.push(i18n.t('credits.googleOneShort', { balance: i18n.number(provider.aiCredits.remaining) }));
+    }
     for (const g of provider.groups) {
         if (!g.rows.length || (spend && g.groupType !== 'fable')) continue;
         const prefix = provider.id === 'antigravity' || g.groupType === 'fable' ? `${g.short} ` : '';
@@ -100,6 +105,10 @@ function hover(view) {
         const lines = [`**${esc(p.title)}**${p.plan ? ` · ${esc(p.plan)}` : ''}`];
         if (p.error) lines.push(`⚠️ ${text('hover.error', { error: p.error })}`);
         if (p.notice) lines.push(esc(p.notice));
+        if (p.id === 'antigravity') {
+            const balance = Number.isFinite(p.aiCredits?.remaining) ? i18n.number(p.aiCredits.remaining) : i18n.unknown();
+            lines.push(`${text('credits.googleOne')} &ensp; **${esc(balance)}**`);
+        }
         if (p.spend) {
             const money = p.spend;
             const value = left && Number.isFinite(money.usedPct) ? Math.max(0, 100 - money.usedPct) : money.usedPct;
@@ -138,10 +147,12 @@ class StatusBar {
     update(view, options = {}) {
         const i18n = translator(view);
         const visibleProviders = view.providers.filter((p) => !options.hidden?.includes(p.id))
-            .map((p) => selectStatusProvider(p, options.antigravityWindows))
-            .filter((p) => p.id !== 'antigravity' || p.groups.length);
+            .map((p) => selectStatusProvider(p, options.antigravityWindows, options.showAntigravityAiCredits))
+            .filter((p) => p.id !== 'antigravity' || p.groups.length || Number.isFinite(p.aiCredits?.remaining));
+        const mode = visibleProviders.some((p) => p.groups.some((g) => g.rows.length))
+            ? ` · ${i18n.t(view.percentMode === 'left' ? 'quota.remaining.short' : 'quota.used.short')}` : '';
         const label = visibleProviders.length
-            ? `${visibleProviders.map((p) => summary(p, view.percentMode, i18n)).join(' | ')} · ${i18n.t(view.percentMode === 'left' ? 'quota.remaining.short' : 'quota.used.short')}`
+            ? visibleProviders.map((p) => summary(p, view.percentMode, i18n)).join(' | ') + mode
             : i18n.t('status.hidden');
         const text = label.replace(/(?<!\\)\$\([a-z0-9-]+(?:~[a-z]+)?\)/gi, '\\$&');
         this.item.text = options.compact ? QUOTA_ICON : `${QUOTA_ICON} ${text}`;

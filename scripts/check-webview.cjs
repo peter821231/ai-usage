@@ -62,6 +62,7 @@ const state = buildUsageState(
     {
         antigravity: {
             observedAt: now,
+            aiCredits: { remaining: 2100, observedAt: now },
             data: {
                 plan: 'Google AI Pro',
                 credits: {
@@ -196,6 +197,22 @@ const server = http.createServer((req, res) => {
             throw Error('overflow ' + width);
     }
     if ((await page.locator('.quota').count()) !== 7) throw Error('Expected seven quota rows');
+    const aiCredits = page.locator('[data-provider="antigravity"] .credit-line')
+        .filter({ hasText: 'Google One AI credit balance' }).locator('strong');
+    if ((await aiCredits.textContent()) !== '2,100') throw Error('Google One balance was not displayed');
+    for (const [balance, expected] of [[{ remaining: 0, observedAt: now }, '0'], [null, 'Unknown']]) {
+        const next = structuredClone(state);
+        next.providers.find((p) => p.id === 'antigravity').aiCredits = balance;
+        await page.evaluate(
+            (s) => window.dispatchEvent(new MessageEvent('message', { data: { type: 'state', state: s } })),
+            next
+        );
+        if ((await aiCredits.textContent()) !== expected) throw Error('Incorrect Google One balance after refresh');
+    }
+    await page.evaluate(
+        (s) => window.dispatchEvent(new MessageEvent('message', { data: { type: 'state', state: s } })),
+        state
+    );
     const codexCard = page.locator('[data-provider="codex"]');
     if (!(await codexCard.locator('.provider-status').textContent()).includes('Last recorded'))
         throw Error('Old Codex events should use recorded-data wording');
@@ -215,7 +232,10 @@ const server = http.createServer((req, res) => {
     if (!(await page.locator('.status-bar-note').textContent()).includes('space is limited'))
         throw Error('Missing status-bar space/selection explanation');
     const chosen = (key) => page.locator(`input[data-focus="setting:antigravity.statusBar.${key}"]`);
-    for (const [key, expected] of [['geminiFiveHour', true], ['geminiWeekly', true], ['claudeGptFiveHour', false], ['claudeGptWeekly', false], ['argonWeekly', true], ['otherWindows', false]]) {
+    for (const [key, expected] of [
+        ['geminiFiveHour', true], ['geminiWeekly', true], ['claudeGptFiveHour', false], ['claudeGptWeekly', false],
+        ['argonWeekly', true], ['otherWindows', false], ['googleOneAiCredits', true]
+    ]) {
         if ((await chosen(key).isChecked()) !== expected)
             throw Error('Wrong default summary selection: ' + key);
     }
@@ -241,6 +261,9 @@ const server = http.createServer((req, res) => {
     await chosen('otherWindows').setChecked(true);
     if (!(await page.evaluate(() => window.__messages.some((m) => m.type === 'setSetting' && m.key === 'antigravity.statusBar.otherWindows' && m.value === true))))
         throw Error('Other quota windows choice not wired');
+    await chosen('googleOneAiCredits').setChecked(false);
+    if (!(await page.evaluate(() => window.__messages.some((m) => m.type === 'setSetting' && m.key === 'antigravity.statusBar.googleOneAiCredits' && m.value === false))))
+        throw Error('Google One balance choice not wired');
     const compactMode = page.getByRole('checkbox', { name: 'Compact mode' });
     if (await compactMode.isChecked()) throw Error('Compact mode should default to off');
     await compactMode.setChecked(true);
@@ -564,6 +587,7 @@ const server = http.createServer((req, res) => {
             personalUsageFormats: ['legacy', 'limits'],
             personalExtraUsage: ['absent', 'supported', 'unsupported'],
             statusBarWindowChoices: 6,
+            googleOneStatusBarChoice: true,
             codexRecordedDataNeutral: true,
             languages: ['en', 'zh-TW'],
             languageSwitchPreservesFocusAndDetails: true,

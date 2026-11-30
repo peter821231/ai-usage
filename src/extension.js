@@ -21,6 +21,7 @@ const PROVIDER_SETTINGS = { antigravity: 'antigravity', claude: 'claudeCode', co
 
 function hasUsage(provider) {
     return Number.isFinite(provider.spend?.used) || Number.isFinite(provider.spend?.limit)
+        || Number.isFinite(provider.aiCredits?.remaining)
         || provider.groups.some((group) => group.rows.some((row) => Number.isFinite(row.usedPct)));
 }
 
@@ -90,7 +91,9 @@ class Monitor {
     refresh(force = false) {
         if (this.disposed) return Promise.resolve();
         if (this.inFlight) {
-            return force ? Promise.all([this.inFlight, this.readCodex()]).then(() => undefined) : this.inFlight;
+            return force
+                ? Promise.all([this.inFlight, this.readAntigravity(), this.readCodex()]).then(() => undefined)
+                : this.inFlight;
         }
         this.inFlight = Promise.allSettled([this.readAntigravity(), this.readCodex(), this.readClaude(force)])
             .then(() => this.render())
@@ -99,8 +102,16 @@ class Monitor {
             });
         return this.inFlight;
     }
-    async readAntigravity() {
+    readAntigravity() {
         if (!cfg.get('antigravity.enable', true)) return;
+        if (!this.antigravityInFlight) {
+            this.antigravityInFlight = this.updateAntigravity().finally(() => {
+                this.antigravityInFlight = null;
+            });
+        }
+        return this.antigravityInFlight;
+    }
+    async updateAntigravity() {
         const s = this.snapshots.antigravity;
         try {
             const status = await this.agy.getStatus();
@@ -114,6 +125,10 @@ class Monitor {
             }
             this.agIdentity = identity;
             this.agSession = session;
+            s.aiCredits = Number.isSafeInteger(status.aiCreditsRemaining) ? {
+                remaining: status.aiCreditsRemaining,
+                observedAt: Date.now()
+            } : null;
             const groups = await this.agy.getLimits(status);
             if (groups) {
                 s.data = {
@@ -131,6 +146,7 @@ class Monitor {
         } catch {
             s.error = 'agy-unavailable';
             s.context = null;
+            s.aiCredits = null;
         }
         s.checkedAt = Date.now();
         this.render();
@@ -236,6 +252,7 @@ class Monitor {
         this.bar.update(view, {
             show: cfg.get('statusBar.show', true),
             compact: cfg.get('statusBar.compact', false),
+            showAntigravityAiCredits: cfg.get('antigravity.statusBar.googleOneAiCredits', true),
             antigravityWindows: Object.fromEntries(
                 AG_STATUS_WINDOWS.map((choice) => [
                     choice.key, cfg.get(`antigravity.statusBar.${choice.key}`, choice.default)

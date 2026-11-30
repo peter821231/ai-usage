@@ -94,6 +94,7 @@ function antigravityView(snapshot = {}, now = Date.now()) {
         id: 'antigravity',
         title: 'Antigravity',
         source: 'Antigravity local quota summary',
+        aiCredits: snapshot.aiCredits || null,
         credits: snapshot.data?.credits || {},
         models: snapshot.data?.models || [],
         groups,
