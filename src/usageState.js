@@ -146,15 +146,16 @@ function claudeView(snapshot = {}, now = Date.now(), resetPolicy = 'monthlyUtc')
     ];
     if (fableRows.length) groups.push({ id: 'claude-fable', label: 'Fable', groupType: 'fable', short: 'Fable', rows: fableRows });
     const reset = spendReset(data, resetPolicy);
+    const extraBudget =
+        !!data &&
+        data.plan !== 'enterprise' &&
+        (data.spend?.format === 'extra_usage' || ['pro', 'max', 'team'].includes(data.plan));
     const spend = data?.spend
         ? {
               ...data.spend,
               ...reset,
-              title:
-                  data.plan !== 'enterprise' && data.spend.format === 'extra_usage'
-                      ? 'Extra usage budget'
-                      : 'Account budget',
-              titleKey: data.plan !== 'enterprise' && data.spend.format === 'extra_usage' ? 'budget.extra' : 'budget.account',
+              title: extraBudget ? 'Extra usage budget' : 'Account budget',
+              titleKey: extraBudget ? 'budget.extra' : 'budget.account',
               issueKey: data.spend.issue ? (data.spend.format === 'extra_usage' ? 'error.money.legacy' : 'error.money.invalid') : null,
               observedAt: timing.observedAt,
               resetPending: !!(reset.resetAt && Date.parse(reset.resetAt) <= now),

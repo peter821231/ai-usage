@@ -141,3 +141,53 @@ test('Team displays source-provided session, all-model and Fable limits in eithe
     assert.equal(render(personalUsage('pro', 'legacy')).groups.length, 1);
     assert.equal(render({ subscription_type: 'enterprise', rate_limits: { extra_usage: extraUsage } }).groups.length, 1);
 });
+
+const disabledExtra = { is_enabled: false, monthly_limit: null, used_credits: null, currency: null, decimal_places: null };
+const disabledSpend = { used: { amount_minor: 0, exponent: 2, currency: 'USD' }, limit: null, percent: 0, enabled: false };
+
+for (const plan of ['pro', 'max']) {
+    test(`${plan}: disabled Extra Usage in the new CLI format is absent, not unsupported`, () => {
+        const raw = personalUsage(plan, 'limits', disabledExtra);
+        raw.rate_limits.spend = disabledSpend;
+        assert.equal(parseUsage(raw, now).spend, null);
+        const v = render(raw);
+        // statusBar marks ' !' only for an error or spend.status === 'unsupported'; neither can occur here.
+        assert.equal(v.spend, null);
+        assert.equal(v.error, '');
+        assert.equal(v.primaryMetric, 'quota');
+        assert.equal(parseUsage(personalUsage(plan, 'limits', disabledExtra), now).spend, null);
+        delete raw.rate_limits.spend;
+        assert.equal(render(raw).spend, null);
+    });
+    test(`${plan}: enabled new-format spend is labelled Extra usage budget`, () => {
+        const raw = personalUsage(plan, 'limits');
+        raw.rate_limits.spend = {
+            used: { amount_minor: 321, exponent: 2, currency: 'USD' },
+            limit: { amount_minor: 5000, exponent: 2, currency: 'USD' },
+            enabled: true
+        };
+        const v = render(raw);
+        assert.equal(v.spend.format, 'spend');
+        assert.equal(v.spend.title, 'Extra usage budget');
+        assert.equal(v.spend.titleKey, 'budget.extra');
+        assert.equal(v.spend.used, 3.21);
+    });
+}
+
+test('Enterprise and unknown plans keep the Account budget label for new-format spend', () => {
+    const spend = {
+        used: { amount_minor: 100, exponent: 2, currency: 'USD' },
+        limit: { amount_minor: 2000, exponent: 2, currency: 'USD' },
+        enabled: true
+    };
+    for (const subscription_type of ['enterprise', '']) {
+        const v = render({ subscription_type, rate_limits: { spend, five_hour: { utilization: 1 } } });
+        assert.equal(v.spend.titleKey, 'budget.account');
+    }
+    const zeroed = {
+        used: { amount_minor: 1, exponent: 2, currency: 'USD' },
+        limit: { amount_minor: 0, exponent: 2, currency: 'USD' },
+        enabled: false
+    };
+    assert.notEqual(render({ subscription_type: 'enterprise', rate_limits: { spend: zeroed } }).spend, null);
+});
