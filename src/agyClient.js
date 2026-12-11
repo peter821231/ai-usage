@@ -17,6 +17,8 @@ const {
 const META = { metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' } };
 const RPC_PATH = '/exa.language_server_pb.LanguageServerService/';
 const DISCOVERY_BACKOFF_MS = 20000;
+// No legacy Antigravity process and never connected (e.g. plain VS Code): scan far less often.
+const DISCOVERY_EMPTY_BACKOFF_MS = 10 * 60000;
 const REDISCOVER_MS = 5 * 60000;
 // The summary goes through to Google, so ask at most this often.
 const LIMITS_MIN_GAP_MS = 2 * 60000;
@@ -140,6 +142,7 @@ class AgyClient {
         this.server = null;
         this.discovering = null;
         this.lastFailedDiscovery = 0;
+        this.lastDiscoveryEmpty = false;
         this.ctxCache = null;
         this.limitsCache = null;
         this.others = [];
@@ -176,11 +179,15 @@ class AgyClient {
     rediscoverSoon() {
         this.lastDiscoveryAt = 0;
         this.lastFailedDiscovery = 0;
+        this.lastDiscoveryEmpty = false;
     }
 
     discover() {
         if (this.discovering) return this.discovering;
-        if (Date.now() - this.lastFailedDiscovery < DISCOVERY_BACKOFF_MS) return Promise.resolve(null);
+        const backoff = this.lastDiscoveryEmpty && !this.diag.lastOkAt
+            ? DISCOVERY_EMPTY_BACKOFF_MS
+            : DISCOVERY_BACKOFF_MS;
+        if (Date.now() - this.lastFailedDiscovery < backoff) return Promise.resolve(null);
         this.discovering = (async () => {
             const procs = await listProcesses();
             const netstatCache = {};
@@ -204,6 +211,7 @@ class AgyClient {
             this.diag.lastDiscoveryAt = Date.now();
             this.lastDiscoveryAt = Date.now();
             if (found) {
+                this.lastDiscoveryEmpty = false;
                 const changed = !this.server || this.server.pid !== found.pid;
                 this.server = { port: found.port, csrf: found.csrf, pid: found.pid };
                 this.others = all
@@ -216,6 +224,7 @@ class AgyClient {
                     );
             } else {
                 this.lastFailedDiscovery = Date.now();
+                this.lastDiscoveryEmpty = procs.length === 0;
                 this.fail(
                     procs.length
                         ? `found ${procs.length} process(es) but no port answered`
@@ -336,4 +345,4 @@ class AgyClient {
     }
 }
 
-module.exports = { AgyClient, rpc, MAX_BODY_BYTES };
+module.exports = { AgyClient, rpc, MAX_BODY_BYTES, DISCOVERY_BACKOFF_MS, DISCOVERY_EMPTY_BACKOFF_MS };

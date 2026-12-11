@@ -117,3 +117,63 @@ test('successful quota summaries replace cached pools while failed refreshes kee
         await new Promise((resolve) => server.close(resolve));
     }
 });
+
+test('an empty process scan on a host that never connected backs off for ten minutes until Refresh', async () => {
+    const Module = require('node:module');
+    const orig = Module._load;
+    let scans = 0;
+    const fakeChild = {
+        ...require('node:child_process'),
+        execFile: (_cmd, _args, _opts, cb) => {
+            scans++;
+            setImmediate(() => cb(null, ''));
+            return { on() {} };
+        }
+    };
+    Module._load = function (key, ...rest) {
+        return key === 'child_process' ? fakeChild : orig.call(this, key, ...rest);
+    };
+    let mod;
+    try {
+        delete require.cache[require.resolve('../src/agyClient')];
+        mod = require('../src/agyClient');
+    } finally {
+        Module._load = orig;
+    }
+    try {
+        const { AgyClient: Client, DISCOVERY_BACKOFF_MS, DISCOVERY_EMPTY_BACKOFF_MS } = mod;
+        assert.ok(DISCOVERY_EMPTY_BACKOFF_MS > DISCOVERY_BACKOFF_MS);
+        const client = new Client();
+        assert.equal(await client.discover(), null);
+        assert.equal(client.diag.processes, 0);
+        assert.equal(client.lastDiscoveryEmpty, true);
+        const scansAfterFirst = scans;
+        assert.ok(scansAfterFirst > 0);
+
+        // Past the normal backoff but inside the empty backoff: no new scan.
+        client.lastFailedDiscovery = Date.now() - DISCOVERY_BACKOFF_MS - 1000;
+        assert.equal(await client.discover(), null);
+        assert.equal(scans, scansAfterFirst);
+
+        // Once the empty backoff has elapsed, scanning resumes.
+        client.lastFailedDiscovery = Date.now() - DISCOVERY_EMPTY_BACKOFF_MS - 1000;
+        await client.discover();
+        assert.ok(scans > scansAfterFirst);
+
+        // Manual Refresh resets the backoff.
+        const scansBeforeRefresh = scans;
+        client.rediscoverSoon();
+        assert.equal(client.lastDiscoveryEmpty, false);
+        await client.discover();
+        assert.ok(scans > scansBeforeRefresh);
+
+        // A host that connected before keeps the short backoff.
+        client.diag.lastOkAt = Date.now();
+        client.lastFailedDiscovery = Date.now() - DISCOVERY_BACKOFF_MS - 1000;
+        const scansBeforeShort = scans;
+        await client.discover();
+        assert.ok(scans > scansBeforeShort);
+    } finally {
+        delete require.cache[require.resolve('../src/agyClient')];
+    }
+});
