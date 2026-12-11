@@ -2,7 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const GAP_MS = 5 * 60000;
 const LEASE_MS = 2 * 60000;
 const SAFE_ERRORS = new Set([
@@ -27,10 +27,12 @@ async function read(file) {
     }
 }
 
-async function refreshClaude({ storageDir, query, force = false, signal, now = () => Date.now() }) {
+async function refreshClaude({ storageDir, profileKey = '', query, force = false, signal, now = () => Date.now() }) {
     await fs.mkdir(storageDir, { recursive: true, mode: 0o700 });
-    const cachePath = path.join(storageDir, 'claude-usage-v1.json');
-    const lockPath = path.join(storageDir, 'claude-usage.lock');
+    // Hash the profile so raw config paths never reach filenames or cache contents.
+    const hash = profileKey ? createHash('sha256').update(String(profileKey)).digest('hex').slice(0, 16) : '';
+    const cachePath = path.join(storageDir, hash ? `claude-usage-v1-${hash}.json` : 'claude-usage-v1.json');
+    const lockPath = path.join(storageDir, hash ? `claude-usage-${hash}.lock` : 'claude-usage.lock');
     const cached = await read(cachePath);
     const due = !cached || (now() >= cached.retryAt && now() - cached.checkedAt >= (force ? 60000 : GAP_MS));
     if (!due) return cached;
@@ -48,7 +50,7 @@ async function refreshClaude({ storageDir, query, force = false, signal, now = (
                 if (owners.length <= 1) {
                     if (owners.length) await fs.unlink(path.join(lockPath, owners[0]));
                     await fs.rmdir(lockPath);
-                    return refreshClaude({ storageDir, query, force, signal, now });
+                    return refreshClaude({ storageDir, profileKey, query, force, signal, now });
                 }
             }
         } catch {

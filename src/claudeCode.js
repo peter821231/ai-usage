@@ -88,9 +88,17 @@ async function statSafe(p) {
 }
 
 class ClaudeContextReader {
-    constructor(home) {
-        this.projectsDir = path.join(home, '.claude', 'projects');
+    constructor(home, configDir) {
+        this.home = home;
+        this.projectsDir = null;
         this.cache = null;
+        this.setConfigDir(configDir);
+    }
+
+    setConfigDir(configDir) {
+        const next = path.join(configDir || path.join(this.home, '.claude'), 'projects');
+        if (next !== this.projectsDir) this.cache = null;
+        this.projectsDir = next;
     }
 
     async dirNames() {

@@ -48,6 +48,39 @@ test('concurrent windows share one query; failures retain the last observed snap
     }
 });
 
+test('profile keys isolate cache files, locks and the 5-minute gap without leaking the key', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexus-profiles-'));
+    const clock = Date.now();
+    let calls = 0;
+    const opts = (profileKey) => ({
+        storageDir: dir,
+        profileKey,
+        now: () => clock,
+        query: async () => ({ fetchedAt: clock, windows: [], spend: { used: ++calls } })
+    });
+    try {
+        const a = await refreshClaude(opts('/home/secret/.claude-a'));
+        const b = await refreshClaude(opts('/home/secret/.claude-b'));
+        assert.equal(calls, 2, 'a second profile is not throttled by the first');
+        assert.notEqual(a.data.spend.used, b.data.spend.used);
+        assert.equal((await refreshClaude(opts('/home/secret/.claude-a'))).data.spend.used, a.data.spend.used);
+        assert.equal(calls, 2, 'the same profile still honours its own TTL');
+        await refreshClaude(opts(''));
+        assert.equal(calls, 3, 'the default cache is separate from profile caches');
+        const names = (await fs.readdir(dir)).sort();
+        assert.equal(names.length, 3);
+        assert.ok(names.includes('claude-usage-v1.json'));
+        const hashed = names.filter((n) => /^claude-usage-v1-[0-9a-f]{16}\.json$/.test(n));
+        assert.equal(hashed.length, 2);
+        for (const n of names) {
+            assert.doesNotMatch(n, /secret/);
+            assert.doesNotMatch(await fs.readFile(path.join(dir, n), 'utf8'), /secret/);
+        }
+    } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+    }
+});
+
 test('expired locks recover and fresh lock returns pending instead of issuing another query', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexus-lock-'));
     const lock = path.join(dir, 'claude-usage.lock');

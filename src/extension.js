@@ -8,7 +8,7 @@ const { AgyClient } = require('./agyClient');
 const { CodexReader } = require('./codex');
 const { findCodexCommand, fetchCodexLimits } = require('./codexAppServer');
 const { ClaudeContextReader } = require('./claudeCode');
-const { bundledCliPath, nativeCliPath, fetchHostUsage } = require('./claudeUsageCli');
+const { bundledCliPath, nativeCliPath, fetchHostUsage, resolveClaudeConfig } = require('./claudeUsageCli');
 const { parseUsage } = require('./claudeUsage');
 const { refreshClaude } = require('./claudeUsageStore');
 const { buildUsageState } = require('./usageState');
@@ -58,6 +58,10 @@ class Monitor {
                 cfg.set('display.percentMode', cfg.get('display.percentMode', 'used') === 'used' ? 'left' : 'used')
             ),
             vscode.workspace.onDidChangeConfiguration((e) => {
+                if (e.affectsConfiguration('claudeCode.environmentVariables')) {
+                    void this.refresh(true);
+                    if (!e.affectsConfiguration(cfg.SECTION)) return;
+                }
                 if (!e.affectsConfiguration(cfg.SECTION)) return;
                 if (e.affectsConfiguration(`${cfg.SECTION}.refresh`)) this.schedule();
                 this.render();
@@ -200,14 +204,32 @@ class Monitor {
         try {
             const official = vscode.extensions.getExtension('anthropic.claude-code');
             const storageDir = this.context.globalStorageUri.fsPath;
+            const resolved = resolveClaudeConfig({
+                home: this.home,
+                env: process.env,
+                settingsEnv: cfg.claudeEnvVars()
+            });
+            if (this.claudeProfileKey !== undefined && this.claudeProfileKey !== resolved.resolvedDir) {
+                // Never keep the previous account's readings under the newly active account.
+                s.data = null;
+                s.error = '';
+                s.checkedAt = null;
+                s.pending = false;
+                s.context = null;
+            }
+            this.claudeProfileKey = resolved.resolvedDir;
+            this.claudeConfigSource = resolved.source;
+            this.claudeContext.setConfigDir(resolved.resolvedDir);
             const result = await refreshClaude({
                 storageDir,
+                profileKey: resolved.resolvedDir,
                 force,
                 signal: this.abort.signal,
                 query: async (signal) => parseUsage(await fetchHostUsage({
                     extensionPath: official?.extensionPath,
                     home: this.home,
                     cwd: storageDir,
+                    env: resolved.env,
                     timeoutMs: cfg.get('claudeCode.timeoutSeconds', 45) * 1000,
                     signal
                 }))
@@ -280,6 +302,7 @@ class Monitor {
             nativeCliPresent: fs.existsSync(nativeCliPath(this.home)),
             codexCliPresent: !!findCodexCommand(codex?.extensionPath),
             codexLogsPresent: fs.existsSync(path.join(this.home, '.codex', 'sessions')),
+            claudeConfigSource: this.claudeConfigSource || 'default',
             antigravityConnected: !!this.agy.server,
             antigravityConnection: this.agy.server ? this.agy.server.kind || 'legacy-process' : null,
             antigravityDiscoveryError: this.agy.diag?.lastError || '',

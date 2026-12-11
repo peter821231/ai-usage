@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseUsage, resetTime } = require('../src/claudeUsage');
-const { fetchUsage, fetchHostUsage, bundledCliPath, nativeCliPath } = require('../src/claudeUsageCli');
+const { fetchUsage, fetchHostUsage, bundledCliPath, nativeCliPath, resolveClaudeConfig } = require('../src/claudeUsageCli');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -168,4 +168,69 @@ test('CLI cleans up timeout, exit, cancellation and oversized output with saniti
     await assert.rejects(fetchUsage({ command: '/nonexistent-nexus-cli' }), {
         code: 'cli-unavailable'
     });
+});
+
+test('resolveClaudeConfig prefers settings over env over the default profile', () => {
+    const home = path.resolve('/fixture/home');
+    const env = { CLAUDE_CONFIG_DIR: '/from/env', KEEP: '1' };
+    const noReal = () => {
+        throw new Error('ENOENT');
+    };
+    const base = { home, env, realpathSync: noReal };
+
+    const setting = resolveClaudeConfig({
+        ...base,
+        settingsEnv: [
+            { name: 'CLAUDE_CONFIG_DIR', value: '/first' },
+            { name: 'OTHER', value: 'x' },
+            null,
+            { name: 'CLAUDE_CONFIG_DIR', value: '   ' },
+            { name: 'CLAUDE_CONFIG_DIR', value: '/last' }
+        ]
+    });
+    assert.equal(setting.source, 'setting');
+    assert.equal(setting.configDir, path.resolve('/last'));
+    assert.equal(setting.resolvedDir, path.resolve('/last'), 'falls back to configDir when realpath fails');
+    assert.equal(setting.env.CLAUDE_CONFIG_DIR, path.resolve('/last'));
+    assert.equal(setting.env.KEEP, '1');
+    assert.equal(env.CLAUDE_CONFIG_DIR, '/from/env', 'caller env is not mutated');
+
+    const fromEnv = resolveClaudeConfig({ ...base, settingsEnv: [{ name: 'CLAUDE_CONFIG_DIR', value: 5 }] });
+    assert.equal(fromEnv.source, 'env');
+    assert.equal(fromEnv.configDir, path.resolve('/from/env'));
+
+    const fallback = resolveClaudeConfig({ ...base, env: { CLAUDE_CONFIG_DIR: '  ', KEEP: '1' } });
+    assert.equal(fallback.source, 'default');
+    assert.equal(fallback.configDir, path.join(home, '.claude'));
+    assert.equal('CLAUDE_CONFIG_DIR' in fallback.env, false, 'default profile lets the CLI choose its own directory');
+    assert.equal(fallback.env.KEEP, '1');
+    assert.equal(resolveClaudeConfig({ home, realpathSync: noReal, env: {} }).source, 'default');
+});
+
+test('resolveClaudeConfig expands ~ and follows symlinks for the cache identity', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'nexus-config-'));
+    try {
+        const personal = path.join(home, '.claude-personal');
+        const work = path.join(home, '.claude-work');
+        await fs.mkdir(personal);
+        await fs.mkdir(work);
+        const active = path.join(home, '.claude-active');
+        const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+        await fs.symlink(personal, active, linkType);
+        const settingsEnv = [{ name: 'CLAUDE_CONFIG_DIR', value: '~/.claude-active' }];
+        const first = resolveClaudeConfig({ home, env: {}, settingsEnv });
+        assert.equal(first.configDir, active);
+        assert.equal(first.resolvedDir, await fs.realpath(personal));
+        assert.equal(first.env.CLAUDE_CONFIG_DIR, active, 'CLI keeps the configured path');
+        await fs.rm(active);
+        await fs.symlink(work, active, linkType);
+        const second = resolveClaudeConfig({ home, env: {}, settingsEnv });
+        assert.equal(second.configDir, first.configDir);
+        assert.notEqual(second.resolvedDir, first.resolvedDir, 'switching the symlink target changes the profile');
+        assert.equal(second.resolvedDir, await fs.realpath(work));
+        const bare = resolveClaudeConfig({ home, env: {}, settingsEnv: [{ name: 'CLAUDE_CONFIG_DIR', value: '~' }] });
+        assert.equal(bare.configDir, home);
+    } finally {
+        await fs.rm(home, { recursive: true, force: true });
+    }
 });

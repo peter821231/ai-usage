@@ -28,4 +28,8 @@ function timeZone() {
     const zone = get('display.timeZone', 'Asia/Taipei');
     return zone === 'UTC' ? 'UTC' : 'Asia/Taipei';
 }
-module.exports = { SECTION, get, getExplicitBoolean, set, interval, timeZone };
+function claudeEnvVars() {
+    const value = vscode.workspace.getConfiguration('claudeCode').get('environmentVariables');
+    return Array.isArray(value) ? value : [];
+}
+module.exports = { SECTION, claudeEnvVars, get, getExplicitBoolean, set, interval, timeZone };
