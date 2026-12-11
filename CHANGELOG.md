@@ -1,5 +1,18 @@
 # AI Usage changelog
 
+## 0.1.26 — 2026-12-11 (Preview)
+
+- Follow the active IDE's `CLAUDE_CONFIG_DIR` (`claudeCode.environmentVariables`
+  or process environment) for Claude usage queries and conversation context,
+  with per-profile cache isolation (including symlink targets) and immediate
+  recovery of orphaned locks after Extension Host reloads.
+- Fix false warning markers on Claude Pro/Max plans when Extra Usage is
+  disabled (`spend.enabled: false`, `limit: null`) and label enabled new-format
+  personal spend as **Extra usage budget**.
+- Automatically omit undetected providers (such as Antigravity in plain VS Code)
+  from the dashboard and hover while `*.enable` is unset, and extend empty
+  Antigravity process-discovery backoff to 10 minutes until manual Refresh.
+
 ## 0.1.25 — 2026-11-30 (Preview)
 
 - Read the Google One AI credit balance from Antigravity and show it in the
