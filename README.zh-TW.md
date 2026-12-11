@@ -102,6 +102,8 @@ Codex 的 **Last recorded（最近記錄）** 保留事件原始時間；一般�
 | Claude | 在該 IDE 主機安裝官方 Claude Code 擴充套件（`anthropic.claude-code`），並登入要監看的 Claude 帳戶或 Team 工作區。僅登入 Claude Desktop 的環境不在支援範圍。AI Usage 只追蹤目前啟用的單一 IDE Claude 帳戶，並跟隨 `claudeCode.environmentVariables`（或程序環境變數）中的 `CLAUDE_CONFIG_DIR`；預設為 `~/.claude`。 |
 | Codex | 在同一主機以官方 Codex 擴充套件或 CLI 登入 ChatGPT。AI Usage 會尋找隨擴充套件附帶或位於主機 `PATH` 上的 Codex 執行檔。工作階段備援讀取預設的 `~/.codex/sessions`。 |
 
+在目前擴充套件主機中未安裝或偵測不到的服務（例如一般 VS Code 中的 Antigravity），只要該服務的 `enable` 設定未明確指定，就會自動從儀表板與懸停提示中省略；仍可在設定中將 `enable` 設為 `true`（或在快速設定開啟 **監控**）強制顯示。若完全偵測不到任何服務，則全部維持顯示，讓使用者看到可處理的設定錯誤。
+
 ## 安裝與比對
 
 1. 從 [GitHub Releases](https://github.com/peter821231/nexus-ai-usage/releases) 下載 `nexus-ai-usage-<version>.vsix`，或在本機執行 `npm run package`，將套件建置到 `artifacts/`。

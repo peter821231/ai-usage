@@ -150,6 +150,12 @@ The IDE must support VS Code extensions and satisfy the version range in
 | Claude | Install the official Claude Code extension (`anthropic.claude-code`) in the IDE host and sign in to the Claude account or Team workspace you want to monitor. Standalone Claude Desktop sign-in is outside the supported setup. AI Usage tracks the single active IDE Claude account and follows `CLAUDE_CONFIG_DIR` from `claudeCode.environmentVariables` (or the process environment); the default is `~/.claude`. |
 | Codex | Sign in to ChatGPT with the official Codex extension or CLI in this host. AI Usage looks for the extension's bundled executable or a Codex executable on the host's `PATH`. Session fallback reads the default `~/.codex/sessions` directory. |
 
+Providers that are not installed or detected in the current extension host (for
+example Antigravity in plain VS Code) are omitted automatically from the dashboard and
+hover while their `enable` setting is unset. Set `enable` to `true` in Settings (or turn
+**Monitor** on in Quick Settings) to show them anyway. If no provider is detected at all,
+all of them stay visible so the setup errors remain actionable.
+
 ## Install and compare
 
 1. Download `nexus-ai-usage-<version>.vsix` from [GitHub Releases](https://github.com/peter821231/nexus-ai-usage/releases) or build it with `npm run package` into `artifacts/`.
