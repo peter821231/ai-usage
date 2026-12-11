@@ -3,6 +3,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const realCli = require('../src/claudeUsageCli');
 
 test('activation wires isolated commands; updates all three providers without touching account state', async () => {
     const commands = new Map();
@@ -28,6 +31,9 @@ test('activation wires isolated commands; updates all three providers without to
     let provider;
     let receiver;
     let configurationChanged;
+    let claudeEnv = [];
+    const claudeCalls = [];
+    const hostCalls = [];
     const disposable = () => ({ dispose() {} });
     const vscode = {
         StatusBarAlignment: { Right: 2 },
@@ -47,6 +53,8 @@ test('activation wires isolated commands; updates all three providers without to
         workspace: {
             workspaceFolders: [],
             getConfiguration: (section) => {
+                if (section === 'claudeCode')
+                    return { get: (key) => (key === 'environmentVariables' ? claudeEnv : undefined) };
                 assert.equal(section, 'nexusAiUsage');
                 return {
                     get: (key) => settings.get(key),
@@ -116,20 +124,31 @@ test('activation wires isolated commands; updates all three providers without to
             }
         },
         './claudeUsageStore': {
-            refreshClaude: async () => ({
-                data: {
-                    fetchedAt: Date.now(),
-                    windows: [],
-                    spend: {
-                        used: 35.14,
-                        limit: 200,
-                        remaining: 164.86,
-                        currency: 'USD',
-                        usedPct: 17.57,
-                        status: 'available'
+            refreshClaude: async ({ profileKey, query }) => {
+                claudeCalls.push({ profileKey, dataAtCall: monitor.snapshots.claude.data });
+                await query();
+                return {
+                    data: {
+                        fetchedAt: Date.now(),
+                        windows: [],
+                        spend: {
+                            used: 35.14,
+                            limit: 200,
+                            remaining: 164.86,
+                            currency: 'USD',
+                            usedPct: 17.57,
+                            status: 'available'
+                        }
                     }
-                }
-            })
+                };
+            }
+        },
+        './claudeUsageCli': {
+            ...realCli,
+            fetchHostUsage: async (options) => {
+                hostCalls.push(options);
+                return { subscription_type: 'pro', rate_limits_available: false };
+            }
         }
     };
     Module._load = function (key, ...rest) {
@@ -257,7 +276,51 @@ test('activation wires isolated commands; updates all three providers without to
         assert.match(barItem.tooltip.value, /Gemini 4 Argon/);
         assert.ok(posted.at(-1).state.providers[0].groups.some((g) => g.label === 'Gemini 4 Argon'));
 
+        // Active IDE Claude profile: claudeCode.environmentVariables CLAUDE_CONFIG_DIR drives cache, CLI env and context.
         clearTimeout(monitor.startTimer);
+        const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-profile-'));
+        try {
+            const dirA = path.join(profileRoot, 'personal');
+            const dirB = path.join(profileRoot, 'work');
+            fs.mkdirSync(dirA);
+            fs.mkdirSync(dirB);
+            const realpath = fs.realpathSync.native || fs.realpathSync;
+            const realA = realpath(dirA);
+            const realB = realpath(dirB);
+            claudeEnv = [{ name: 'CLAUDE_CONFIG_DIR', value: dirA }];
+            claudeCalls.length = 0;
+            hostCalls.length = 0;
+            await monitor.refresh(true);
+            assert.equal(claudeCalls.at(-1).profileKey, realA);
+            assert.equal(hostCalls.at(-1).env.CLAUDE_CONFIG_DIR, dirA);
+            assert.equal(monitor.snapshots.claude.data.spend.used, 35.14);
+
+            claudeEnv = [{ name: 'CLAUDE_CONFIG_DIR', value: dirB }];
+            let forced = 0;
+            const realRefresh = monitor.refresh.bind(monitor);
+            monitor.refresh = (force) => {
+                if (force) forced++;
+                return realRefresh(force);
+            };
+            configurationChanged({ affectsConfiguration: (key) => key === 'claudeCode.environmentVariables' });
+            assert.equal(forced, 1, 'Changing claudeCode.environmentVariables forces a re-query');
+            await monitor.refresh();
+            monitor.refresh = realRefresh;
+            const switched = claudeCalls.at(-1);
+            assert.equal(switched.profileKey, realB);
+            assert.equal(switched.dataAtCall, null, 'Previous account readings are cleared before querying');
+            assert.equal(hostCalls.at(-1).env.CLAUDE_CONFIG_DIR, dirB);
+            assert.equal(monitor.claudeContext.projectsDir, path.join(realB, 'projects'));
+
+            const report = monitor.diagnostics();
+            assert.equal(report.claudeConfigSource, 'setting');
+            const leaked = JSON.stringify(report) + logs.join('');
+            assert.ok(!leaked.includes(profileRoot) && !leaked.includes(realB), 'Diagnostics never leak config paths');
+        } finally {
+            fs.rmSync(profileRoot, { recursive: true, force: true });
+            claudeEnv = [];
+        }
+
         let refreshes = 0;
         monitor.refresh = async () => { refreshes++; };
         const compactKey = 'statusBar.compact';

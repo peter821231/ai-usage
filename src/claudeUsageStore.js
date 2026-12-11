@@ -1,10 +1,13 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const GAP_MS = 5 * 60000;
 const LEASE_MS = 2 * 60000;
+const EMPTY_LOCK_MS = 5000;
+const HOST_HASH = createHash('sha256').update(os.hostname()).digest('hex').slice(0, 16);
 const SAFE_ERRORS = new Set([
     'cli-unavailable',
     'cli-exited',
@@ -14,6 +17,39 @@ const SAFE_ERRORS = new Set([
     'output-too-large',
     'unsupported-payload'
 ]);
+
+function defaultPidAlive(pid) {
+    if (!Number.isInteger(pid) || pid <= 0) return true;
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error) {
+        // EPERM means the process exists with different permissions; only ESRCH proves it exited.
+        return error.code !== 'ESRCH';
+    }
+}
+
+function parseOwner(raw) {
+    try {
+        const v = JSON.parse(raw);
+        if (v && typeof v === 'object' && typeof v.owner === 'string') return v;
+    } catch {
+        /* legacy plain-UUID owner file */
+    }
+    return raw ? { owner: raw, pid: null, host: '' } : null;
+}
+
+async function isDeadOwner(lockPath, ownerName, isPidAlive) {
+    const raw = await fs.readFile(path.join(lockPath, ownerName), 'utf8').catch(() => '');
+    const meta = parseOwner(raw);
+    return !!(
+        meta &&
+        meta.host === HOST_HASH &&
+        Number.isInteger(meta.pid) &&
+        meta.pid > 0 &&
+        !isPidAlive(meta.pid)
+    );
+}
 
 async function read(file) {
     try {
@@ -27,10 +63,21 @@ async function read(file) {
     }
 }
 
-async function refreshClaude({ storageDir, query, force = false, signal, now = () => Date.now() }) {
+async function refreshClaude({
+    storageDir,
+    profileKey = '',
+    query,
+    force = false,
+    signal,
+    now = () => Date.now(),
+    isPidAlive = defaultPidAlive,
+    reclaimed = false
+}) {
     await fs.mkdir(storageDir, { recursive: true, mode: 0o700 });
-    const cachePath = path.join(storageDir, 'claude-usage-v1.json');
-    const lockPath = path.join(storageDir, 'claude-usage.lock');
+    // Hash the profile so raw config paths never reach filenames or cache contents.
+    const hash = profileKey ? createHash('sha256').update(String(profileKey)).digest('hex').slice(0, 16) : '';
+    const cachePath = path.join(storageDir, hash ? `claude-usage-v1-${hash}.json` : 'claude-usage-v1.json');
+    const lockPath = path.join(storageDir, hash ? `claude-usage-${hash}.lock` : 'claude-usage.lock');
     const cached = await read(cachePath);
     const due = !cached || (now() >= cached.retryAt && now() - cached.checkedAt >= (force ? 60000 : GAP_MS));
     if (!due) return cached;
@@ -39,27 +86,42 @@ async function refreshClaude({ storageDir, query, force = false, signal, now = (
         await fs.mkdir(lockPath, { mode: 0o700 });
     } catch (error) {
         if (error.code !== 'EEXIST') throw new Error('storage-unavailable');
-        // Remove only the expired owner's unique file, then the empty directory.
-        // Competing reclaimers cannot recursively remove a fresh owner's lease.
-        try {
-            const owners = await fs.readdir(lockPath);
-            const stat = await fs.stat(lockPath);
-            if (now() - stat.mtimeMs > LEASE_MS) {
-                if (owners.length <= 1) {
+        // Remove only a dead or expired owner's unique file, then the empty directory.
+        // Competing reclaimers cannot recursively remove a live owner's lease.
+        if (!reclaimed) {
+            try {
+                const owners = await fs.readdir(lockPath);
+                const stat = await fs.stat(lockPath);
+                const age = now() - stat.mtimeMs;
+                const stale =
+                    age > LEASE_MS ||
+                    (owners.length === 0 && age > EMPTY_LOCK_MS) ||
+                    (owners.length === 1 && (await isDeadOwner(lockPath, owners[0], isPidAlive)));
+                if (stale && owners.length <= 1) {
                     if (owners.length) await fs.unlink(path.join(lockPath, owners[0]));
                     await fs.rmdir(lockPath);
-                    return refreshClaude({ storageDir, query, force, signal, now });
+                    return refreshClaude({
+                        storageDir,
+                        profileKey,
+                        query,
+                        force,
+                        signal,
+                        now,
+                        isPidAlive,
+                        reclaimed: true
+                    });
                 }
+            } catch {
+                /* another window acquired or released the lock */
             }
-        } catch {
-            /* another window acquired or released the lock */
         }
         return cached || { version: 1, data: null, checkedAt: null, error: '', pending: true };
     }
     const ownerPath = path.join(lockPath, owner);
+    const ownerPayload = JSON.stringify({ owner, pid: process.pid, host: HOST_HASH });
     let temp;
     try {
-        await fs.writeFile(ownerPath, owner, { mode: 0o600, flag: 'wx' });
+        await fs.writeFile(ownerPath, ownerPayload, { mode: 0o600, flag: 'wx' });
         if ((await fs.readdir(lockPath)).length !== 1) return cached;
         // Re-read after acquiring: another window may have published between our read and mkdir.
         const latest = await read(cachePath);
@@ -85,7 +147,8 @@ async function refreshClaude({ storageDir, query, force = false, signal, now = (
             retryAt: error ? checkedAt + Math.min(GAP_MS * 2 ** Math.min(failures - 1, 4), 3600000) : checkedAt
         };
         // A paused process whose lease was replaced cannot publish over the new owner's result.
-        if ((await fs.readFile(ownerPath, 'utf8').catch(() => '')) !== owner) return await read(cachePath);
+        const currentOwner = parseOwner(await fs.readFile(ownerPath, 'utf8').catch(() => ''));
+        if (currentOwner?.owner !== owner) return await read(cachePath);
         temp = `${cachePath}.${owner}.tmp`;
         await fs.writeFile(temp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
         await fs.rename(temp, cachePath);
@@ -101,4 +164,4 @@ async function refreshClaude({ storageDir, query, force = false, signal, now = (
     }
 }
 
-module.exports = { refreshClaude, GAP_MS, LEASE_MS };
+module.exports = { refreshClaude, GAP_MS, LEASE_MS, EMPTY_LOCK_MS, HOST_HASH };

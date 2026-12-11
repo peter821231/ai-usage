@@ -99,8 +99,10 @@ Codex 的 **Last recorded（最近記錄）** 保留事件原始時間；一般�
 | 服務 | AI Usage 所在的擴充套件主機需要具備的條件 |
 | --- | --- |
 | Antigravity | 啟動並登入 Antigravity IDE 或官方編輯器整合。AI Usage 需要連到可回傳額度的 Antigravity 語言伺服器。 |
-| Claude | 在該 IDE 主機安裝官方 Claude Code 擴充套件（`anthropic.claude-code`），並登入要監看的 Claude 帳戶或 Team 工作區。僅登入 Claude Desktop 的環境不在支援範圍。 |
+| Claude | 在該 IDE 主機安裝官方 Claude Code 擴充套件（`anthropic.claude-code`），並登入要監看的 Claude 帳戶或 Team 工作區。僅登入 Claude Desktop 的環境不在支援範圍。AI Usage 只追蹤目前啟用的單一 IDE Claude 帳戶，並跟隨 `claudeCode.environmentVariables`（或程序環境變數）中的 `CLAUDE_CONFIG_DIR`；預設為 `~/.claude`。 |
 | Codex | 在同一主機以官方 Codex 擴充套件或 CLI 登入 ChatGPT。AI Usage 會尋找隨擴充套件附帶或位於主機 `PATH` 上的 Codex 執行檔。工作階段備援讀取預設的 `~/.codex/sessions`。 |
+
+在目前擴充套件主機中未安裝或偵測不到的服務（例如一般 VS Code 中的 Antigravity），只要該服務的 `enable` 設定未明確指定，就會自動從儀表板與懸停提示中省略；仍可在設定中將 `enable` 設為 `true`（或在快速設定開啟 **監控**）強制顯示。若完全偵測不到任何服務，則全部維持顯示，讓使用者看到可處理的設定錯誤。
 
 ## 安裝與比對
 
@@ -114,7 +116,7 @@ Codex 的 **Last recorded（最近記錄）** 保留事件原始時間；一般�
 | 服務 | 來源 | 更新時效 |
 | --- | --- | --- |
 | Antigravity | 本機回送位址上的額度摘要；沿用既有的程序探索方式與本機工作階段權杖 | 約每分鐘檢查一次；摘要查詢快取兩分鐘。超過五分鐘未成功取得摘要即標示為過時。時間標示為 **Fetched（擷取時間）**，並非後端事件時間戳記。 |
-| Claude | 官方 Claude Code 擴充套件內附的 CLI，或同一主機的官方原生 CLI 備援 | 約每五分鐘查詢一次。手動查詢至少間隔一分鐘，失敗後會逐步延長重試間隔。讀數超過十分鐘會標示為過時。同一主機的多個視窗共用查詢租約與快取。 |
+| Claude | 官方 Claude Code 擴充套件內附的 CLI，或同一主機的官方原生 CLI 備援 | 約每五分鐘查詢一次。手動查詢至少間隔一分鐘，失敗後會逐步延長重試間隔。讀數超過十分鐘會標示為過時。同一主機的多個視窗共用查詢租約與快取，並依 Claude 設定目錄分開保存；切換 `CLAUDE_CONFIG_DIR` 會清除前一個帳戶的讀數並重新查詢。 |
 | Codex | 官方 Codex App Server，以本機工作階段事件備援 | 按更新間隔（預設 1 分鐘）及手動重新整理時查詢。其他服務仍在查詢時，手動重新整理也可更新 Codex 額度。 |
 
 若 Claude Code 擴充套件內附的 CLI 無法啟動，AI Usage 會嘗試同一主機的官方原生安裝位置（macOS／Linux 為 `~/.local/bin/claude`，Windows 為 `%USERPROFILE%\.local\bin\claude.exe`）。**Diagnostics（診斷）**會顯示兩處是否有執行檔。[Claude Code 官方安裝疑難排解](https://code.claude.com/docs/en/troubleshoot-install)

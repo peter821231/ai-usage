@@ -2,6 +2,7 @@
 
 // Adapted from Claude Usage Ultra by Wei Xu (MIT). See THIRD-PARTY-NOTICES.md.
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
@@ -10,6 +11,40 @@ const CLI_ARGS = ['--output-format', 'stream-json', '--verbose', '--input-format
 
 class UsageCliError extends Error {
     constructor(code) { super(code); this.code = code; }
+}
+
+// Active IDE profile: claudeCode.environmentVariables > process env > ~/.claude.
+// resolvedDir follows symlinks (cache identity, context); env keeps the configured path for the CLI.
+const defaultRealpath = fs.realpathSync.native || fs.realpathSync;
+function resolveClaudeConfig({ home, env = process.env, settingsEnv = [], realpathSync = defaultRealpath }) {
+    const entries = Array.isArray(settingsEnv) ? settingsEnv : [];
+    const fromSetting = entries
+        .filter(
+            (e) =>
+                e &&
+                typeof e === 'object' &&
+                e.name === 'CLAUDE_CONFIG_DIR' &&
+                typeof e.value === 'string' &&
+                e.value.trim()
+        )
+        .pop();
+    const fromEnv =
+        typeof env?.CLAUDE_CONFIG_DIR === 'string' && env.CLAUDE_CONFIG_DIR.trim() ? env.CLAUDE_CONFIG_DIR : '';
+    const configured = fromSetting ? fromSetting.value : fromEnv;
+    const source = fromSetting ? 'setting' : fromEnv ? 'env' : 'default';
+    const configDir = configured
+        ? path.resolve(home, configured.trim().replace(/^~(?=$|[\\/])/, home))
+        : path.join(home, '.claude');
+    let resolvedDir = configDir;
+    try {
+        resolvedDir = realpathSync(configDir);
+    } catch {
+        /* keep the configured path */
+    }
+    const childEnv = { ...env };
+    if (source === 'default') delete childEnv.CLAUDE_CONFIG_DIR;
+    else childEnv.CLAUDE_CONFIG_DIR = configDir;
+    return { configDir, resolvedDir, source, env: childEnv };
 }
 
 function cliName(platform) {
@@ -107,4 +142,4 @@ function fetchUsage({ command, argsPrefix = [], cwd, env, signal, timeoutMs = 45
     });
 }
 
-module.exports = { fetchUsage, fetchHostUsage, bundledCliPath, nativeCliPath, CLI_ARGS };
+module.exports = { resolveClaudeConfig, fetchUsage, fetchHostUsage, bundledCliPath, nativeCliPath, CLI_ARGS };

@@ -8,7 +8,7 @@ const { AgyClient } = require('./agyClient');
 const { CodexReader } = require('./codex');
 const { findCodexCommand, fetchCodexLimits } = require('./codexAppServer');
 const { ClaudeContextReader } = require('./claudeCode');
-const { bundledCliPath, nativeCliPath, fetchHostUsage } = require('./claudeUsageCli');
+const { bundledCliPath, nativeCliPath, fetchHostUsage, resolveClaudeConfig } = require('./claudeUsageCli');
 const { parseUsage } = require('./claudeUsage');
 const { refreshClaude } = require('./claudeUsageStore');
 const { buildUsageState } = require('./usageState');
@@ -58,6 +58,10 @@ class Monitor {
                 cfg.set('display.percentMode', cfg.get('display.percentMode', 'used') === 'used' ? 'left' : 'used')
             ),
             vscode.workspace.onDidChangeConfiguration((e) => {
+                if (e.affectsConfiguration('claudeCode.environmentVariables')) {
+                    void this.refresh(true);
+                    if (!e.affectsConfiguration(cfg.SECTION)) return;
+                }
                 if (!e.affectsConfiguration(cfg.SECTION)) return;
                 if (e.affectsConfiguration(`${cfg.SECTION}.refresh`)) this.schedule();
                 this.render();
@@ -92,19 +96,21 @@ class Monitor {
         if (this.disposed) return Promise.resolve();
         if (this.inFlight) {
             return force
-                ? Promise.all([this.inFlight, this.readAntigravity(), this.readCodex()]).then(() => undefined)
+                ? Promise.all([this.inFlight, this.readAntigravity(force), this.readCodex(), this.readClaude(force)]).then(() => undefined)
                 : this.inFlight;
         }
-        this.inFlight = Promise.allSettled([this.readAntigravity(), this.readCodex(), this.readClaude(force)])
+        this.inFlight = Promise.allSettled([this.readAntigravity(force), this.readCodex(), this.readClaude(force)])
             .then(() => this.render())
             .finally(() => {
                 this.inFlight = null;
             });
         return this.inFlight;
     }
-    readAntigravity() {
+    readAntigravity(force = false) {
         if (!cfg.get('antigravity.enable', true)) return;
         if (!this.antigravityInFlight) {
+            // Manual Refresh probes again immediately instead of waiting out the discovery backoff.
+            if (force && !this.agy.server) this.agy.rediscoverSoon?.();
             this.antigravityInFlight = this.updateAntigravity().finally(() => {
                 this.antigravityInFlight = null;
             });
@@ -139,6 +145,7 @@ class Monitor {
                 };
                 s.observedAt = this.agy.limitsFetchedAt;
             }
+            s.absent = false;
             s.error = this.agy.limitsError || (groups ? '' : 'agy-summary-unavailable');
             s.context = cfg.get('context.show', false)
                 ? await this.agy.getContext(this.paths(), status.modelLabels).catch(() => null)
@@ -147,6 +154,10 @@ class Monitor {
             s.error = 'agy-unavailable';
             s.context = null;
             s.aiCredits = null;
+            // Nothing in this host looks like Antigravity: no official extension, no process, never connected.
+            const official = vscode.extensions.getExtension('google.google-antigravity');
+            s.absent = !official && !this.agy.server && !s.data && !s.aiCredits
+                && !this.agy.diag?.lastOkAt && this.agy.diag?.processes === 0;
         }
         s.checkedAt = Date.now();
         this.render();
@@ -191,23 +202,51 @@ class Monitor {
         if (limits) s.data = { limits, context: showContext ? local?.context || null : null };
         s.appServerError = appServerError;
         s.error = live || (recorded && !preferPrevious) ? '' : appServerError || localError || 'codex-no-event';
+        s.absent = !official && !command && !fs.existsSync(path.join(this.home, '.codex', 'sessions')) && !s.data;
         s.checkedAt = Date.now();
         this.render();
     }
-    async readClaude(force) {
+    readClaude(force = false) {
         if (!cfg.get('claudeCode.enable', true)) return;
+        if (!this.claudeInFlight) {
+            this.claudeInFlight = this.updateClaude(force).finally(() => {
+                this.claudeInFlight = null;
+            });
+        }
+        return this.claudeInFlight;
+    }
+    async updateClaude(force) {
         const s = this.snapshots.claude;
         try {
             const official = vscode.extensions.getExtension('anthropic.claude-code');
             const storageDir = this.context.globalStorageUri.fsPath;
+            const resolved = resolveClaudeConfig({
+                home: this.home,
+                env: process.env,
+                settingsEnv: cfg.claudeEnvVars()
+            });
+            if (this.claudeProfileKey !== undefined && this.claudeProfileKey !== resolved.resolvedDir) {
+                // Never keep the previous account's readings under the newly active account.
+                s.data = null;
+                s.error = '';
+                s.checkedAt = null;
+                s.pending = false;
+                s.context = null;
+                s.absent = false;
+            }
+            this.claudeProfileKey = resolved.resolvedDir;
+            this.claudeConfigSource = resolved.source;
+            this.claudeContext.setConfigDir(resolved.resolvedDir);
             const result = await refreshClaude({
                 storageDir,
+                profileKey: resolved.resolvedDir,
                 force,
                 signal: this.abort.signal,
                 query: async (signal) => parseUsage(await fetchHostUsage({
                     extensionPath: official?.extensionPath,
                     home: this.home,
                     cwd: storageDir,
+                    env: resolved.env,
                     timeoutMs: cfg.get('claudeCode.timeoutSeconds', 45) * 1000,
                     signal
                 }))
@@ -218,6 +257,9 @@ class Monitor {
                 s.checkedAt = result.checkedAt;
                 s.pending = result.pending;
             }
+            const hasCli = (!!official && fs.existsSync(bundledCliPath(official.extensionPath)))
+                || fs.existsSync(nativeCliPath(this.home));
+            s.absent = !official && !hasCli && !s.data && s.error === 'cli-unavailable';
             s.context = cfg.get('context.show', false)
                 ? await this.claudeContext.read(this.paths()).catch(() => null)
                 : null;
@@ -233,8 +275,20 @@ class Monitor {
             percentMode: cfg.get('display.percentMode', 'used'),
             enterpriseResetSchedule: cfg.get('claudeCode.enterpriseResetSchedule', 'monthlyUtc')
         };
-        for (const [id, key] of Object.entries(PROVIDER_SETTINGS)) {
-            input[id] = { ...input[id], enabled: cfg.get(`${key}.enable`, true) };
+        // While `*.enable` is unset, hide providers this host does not have (e.g. Antigravity in plain VS Code).
+        // If every enabled provider looks absent, keep them all so errors stay actionable.
+        const entries = Object.entries(PROVIDER_SETTINGS).map(([id, key]) => {
+            const configured = cfg.get(`${key}.enable`, true);
+            const explicit = cfg.getExplicitBoolean(`${key}.enable`);
+            const autoHidden = configured && explicit === undefined && Boolean(this.snapshots[id].absent);
+            return { id, key, configured, autoHidden };
+        });
+        const anyPresent = entries.some((p) => p.configured && !p.autoHidden);
+        const monitorVisibility = new Map();
+        for (const p of entries) {
+            const effectiveEnable = p.configured && !(anyPresent && p.autoHidden);
+            input[p.id] = { ...input[p.id], enabled: effectiveEnable };
+            monitorVisibility.set(`${p.key}.enable`, effectiveEnable);
         }
         const i18n = createI18n(cfg.get('display.language', 'auto'), vscode.env.language);
         const view = localizeView(buildUsageState(input), i18n);
@@ -248,7 +302,9 @@ class Monitor {
         }
         view.showContext = cfg.get('context.show', false);
         view.timeZone = cfg.timeZone();
-        view.settings = settingsView((key) => statusVisibility.get(key) ?? cfg.get(key), i18n);
+        view.settings = settingsView(
+            (key) => monitorVisibility.get(key) ?? statusVisibility.get(key) ?? cfg.get(key), i18n
+        );
         this.bar.update(view, {
             show: cfg.get('statusBar.show', true),
             compact: cfg.get('statusBar.compact', false),
@@ -280,6 +336,7 @@ class Monitor {
             nativeCliPresent: fs.existsSync(nativeCliPath(this.home)),
             codexCliPresent: !!findCodexCommand(codex?.extensionPath),
             codexLogsPresent: fs.existsSync(path.join(this.home, '.codex', 'sessions')),
+            claudeConfigSource: this.claudeConfigSource || 'default',
             antigravityConnected: !!this.agy.server,
             antigravityConnection: this.agy.server ? this.agy.server.kind || 'legacy-process' : null,
             antigravityDiscoveryError: this.agy.diag?.lastError || '',
@@ -287,7 +344,7 @@ class Monitor {
                 Object.entries(this.snapshots).map(([id, s]) => [
                     id,
                     {
-                        hasData: !!s.data, checkedAt: s.checkedAt || null, error: s.error || '',
+                        hasData: !!s.data, absent: Boolean(s.absent), checkedAt: s.checkedAt || null, error: s.error || '',
                         ...(id === 'codex' ? { appServerError: s.appServerError || '' } : {})
                     }
                 ])

@@ -62,6 +62,37 @@ test('ClaudeContextReader reads the workspace project tail', async () => {
     fs.rmSync(home, { recursive: true, force: true });
 });
 
+test('ClaudeContextReader.setConfigDir reads another profile and drops the cached result', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-context-profile-'));
+    try {
+        const ws = path.join(home, 'project');
+        const write = (configDir, input) => {
+            const dir = path.join(configDir, 'projects', encodeProjectDir(ws));
+            fs.mkdirSync(dir, { recursive: true });
+            const usage = { input_tokens: input, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+            fs.writeFileSync(path.join(dir, 's.jsonl'), JSON.stringify({ message: { model: 'claude-sonnet-4-5', usage } }));
+        };
+        const defaultDir = path.join(home, '.claude');
+        const custom = path.join(home, '.claude-work');
+        write(defaultDir, 1000);
+        write(custom, 5000);
+        const r = new ClaudeContextReader(home);
+        assert.equal((await r.read([ws])).usedTokens, 1000);
+        r.setConfigDir(defaultDir);
+        assert.ok(r.cache, 'same directory keeps the cache');
+        r.setConfigDir(custom);
+        assert.equal(r.projectsDir, path.join(custom, 'projects'));
+        assert.equal(r.cache, null);
+        assert.equal((await r.read([ws])).usedTokens, 5000);
+        r.setConfigDir();
+        assert.equal(r.projectsDir, path.join(defaultDir, 'projects'));
+        assert.equal((await r.read([ws])).usedTokens, 1000);
+        assert.equal(new ClaudeContextReader(home, custom).projectsDir, path.join(custom, 'projects'));
+    } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+    }
+});
+
 test('Claude context missing or invalid token components stay Unknown, while complete zero is valid', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-context-'));
     try {

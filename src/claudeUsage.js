@@ -32,10 +32,13 @@ function money(raw) {
     };
 }
 
-function parseSpend(rate) {
+function parseSpend(rate, plan = '') {
     if (object(rate.spend)) {
         const s = rate.spend;
         const used = money(s.used);
+        // Personal plans report a zeroed, disabled spend object when Extra Usage is off.
+        if (plan !== 'enterprise' && s.enabled === false && s.limit == null && (s.used == null || used?.minor === 0))
+            return null;
         const limit = money(s.limit);
         const validPair = used && limit && used.currency === limit.currency && used.exponent === limit.exponent;
         return {
@@ -54,6 +57,13 @@ function parseSpend(rate) {
     }
     if (object(rate.extra_usage)) {
         const s = rate.extra_usage;
+        if (
+            plan !== 'enterprise' &&
+            s.is_enabled === false &&
+            s.monthly_limit == null &&
+            (s.used_credits == null || s.used_credits === 0)
+        )
+            return null;
         // Older CLI schema defines credits as USD cents; accept only explicit scale/currency.
         const used = money({
             amount_minor: s.used_credits,
@@ -133,11 +143,12 @@ function parseUsage(raw, fetchedAt = Date.now()) {
                 push(`model_scoped:${index}`, label, w.utilization, w.resets_at);
         }
     }
-    const spend = parseSpend(rate);
+    const plan = text(raw.subscription_type);
+    const spend = parseSpend(rate, plan);
     if (!windows.length && !spend && raw.rate_limits_available !== false) throw new Error('unsupported-payload');
     return {
         fetchedAt,
-        plan: text(raw.subscription_type),
+        plan,
         available: raw.rate_limits_available !== false,
         windows,
         spend
