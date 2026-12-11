@@ -284,8 +284,9 @@ test('activation wires isolated commands; updates all three providers without to
             const dirB = path.join(profileRoot, 'work');
             fs.mkdirSync(dirA);
             fs.mkdirSync(dirB);
-            const realA = fs.realpathSync(dirA);
-            const realB = fs.realpathSync(dirB);
+            const realpath = fs.realpathSync.native || fs.realpathSync;
+            const realA = realpath(dirA);
+            const realB = realpath(dirB);
             claudeEnv = [{ name: 'CLAUDE_CONFIG_DIR', value: dirA }];
             claudeCalls.length = 0;
             hostCalls.length = 0;
