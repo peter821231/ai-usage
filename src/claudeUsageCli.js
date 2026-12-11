@@ -15,7 +15,8 @@ class UsageCliError extends Error {
 
 // Active IDE profile: claudeCode.environmentVariables > process env > ~/.claude.
 // resolvedDir follows symlinks (cache identity, context); env keeps the configured path for the CLI.
-function resolveClaudeConfig({ home, env = process.env, settingsEnv = [], realpathSync = fs.realpathSync }) {
+const defaultRealpath = fs.realpathSync.native || fs.realpathSync;
+function resolveClaudeConfig({ home, env = process.env, settingsEnv = [], realpathSync = defaultRealpath }) {
     const entries = Array.isArray(settingsEnv) ? settingsEnv : [];
     const fromSetting = entries
         .filter(

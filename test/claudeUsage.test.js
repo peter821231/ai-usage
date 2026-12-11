@@ -222,7 +222,7 @@ test('resolveClaudeConfig expands ~ and follows symlinks for the cache identity'
         assert.equal(first.configDir, active);
         assert.equal(first.resolvedDir, await fs.realpath(personal));
         assert.equal(first.env.CLAUDE_CONFIG_DIR, active, 'CLI keeps the configured path');
-        await fs.rm(active);
+        await fs.rm(active, { recursive: true, force: true });
         await fs.symlink(work, active, linkType);
         const second = resolveClaudeConfig({ home, env: {}, settingsEnv });
         assert.equal(second.configDir, first.configDir);
