@@ -40,7 +40,10 @@
   - 推算出的重置時間必須綁定在「**該筆讀值的所屬月份**」。跨月後若尚未成功取得新讀值，舊讀值應維持舊花費金額並標為過期／待新讀值確認，不可自動將支出歸零或把重置日默默推往下一月。
 - **Host 與快取限制**：
   - 擴充套件必須安裝在「實際看得到官方 `anthropic.claude-code`、Antigravity 本機服務與 `~/.codex/sessions`」的 extension host（例如 Remote WSL 環境下需裝在 WSL 端，而非僅裝在本機 UI 端）。
-  - 同一 extension host 內的多個視窗透過租約鎖共享快取，且快取**不依登入帳號隔離**；切換官方 CLI 登入帳號後，須待下一次成功查詢並確認 `Fetched` 時間。
+  - 同一 extension host 內的多個視窗透過租約鎖共享快取。快取依「解析後（`realpath`）的 Claude 設定目錄」隔離：檔名為該路徑雜湊（`claude-usage-v1-<hash>.json`），不寫入原始路徑或帳號資訊；未設定時沿用 `claude-usage-v1.json`。
+  - 監看範圍為**單一、目前啟用的 IDE Claude 帳戶**。設定目錄優先順序：`claudeCode.environmentVariables` 中最後一筆 `CLAUDE_CONFIG_DIR` > 程序環境變數 `CLAUDE_CONFIG_DIR` > `~/.claude`；`~` 會展開，符號連結（如 `~/.claude-active`）以 `realpath` 判定實際設定檔。傳給 CLI 的仍是設定值（保持與 CLI／macOS Keychain 一致），預設來源則不設定該變數。
+  - 設定目錄變更（含 `claudeCode.environmentVariables` 修改或符號連結改指）時，記憶體中的舊讀數與 context 會先清除再查詢，避免舊帳戶資料顯示在新帳戶之下。Diagnostics 僅回報 `claudeConfigSource`（`setting`／`env`／`default`），不輸出路徑。
+  - Personal Pro／Max／Team 在 Extra Usage 停用時，CLI 會回傳 `spend: { enabled: false, limit: null, used: 0 }`（及全為 null 的 `extra_usage`）；此情況視為「無額外用量預算」而非 `unsupported`，避免狀態列出現 `!`。Enterprise 不套用此規則。
 
 ---
 

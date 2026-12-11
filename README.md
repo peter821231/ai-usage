@@ -147,7 +147,7 @@ The IDE must support VS Code extensions and satisfy the version range in
 | Provider | Requirements in the AI Usage extension host |
 |---|---|
 | Antigravity | Run and sign in to Antigravity IDE or its official editor integration. AI Usage needs a reachable Antigravity language server that can return quota data. |
-| Claude | Install the official Claude Code extension (`anthropic.claude-code`) in the IDE host and sign in to the Claude account or Team workspace you want to monitor. Standalone Claude Desktop sign-in is outside the supported setup. |
+| Claude | Install the official Claude Code extension (`anthropic.claude-code`) in the IDE host and sign in to the Claude account or Team workspace you want to monitor. Standalone Claude Desktop sign-in is outside the supported setup. AI Usage tracks the single active IDE Claude account and follows `CLAUDE_CONFIG_DIR` from `claudeCode.environmentVariables` (or the process environment); the default is `~/.claude`. |
 | Codex | Sign in to ChatGPT with the official Codex extension or CLI in this host. AI Usage looks for the extension's bundled executable or a Codex executable on the host's `PATH`. Session fallback reads the default `~/.codex/sessions` directory. |
 
 ## Install and compare
@@ -162,7 +162,7 @@ The IDE must support VS Code extensions and satisfy the version range in
 | Provider | Source | Freshness |
 |---|---|---|
 | Antigravity | Local loopback quota summary; existing process discovery and local session token | Check about once a minute; summary queries are cached for two minutes. Mark stale after five minutes without a successful summary. Time is labelled **Fetched**, not a backend event timestamp. |
-| Claude | Official Claude Code extension's bundled CLI or same-host native CLI fallback | Queries run about every five minutes. Manual requests are at least a minute apart and respect failure backoff. Mark data stale after ten minutes. Multiple windows in the same host share a query lease and cache. |
+| Claude | Official Claude Code extension's bundled CLI or same-host native CLI fallback | Queries run about every five minutes. Manual requests are at least a minute apart and respect failure backoff. Mark data stale after ten minutes. Multiple windows in the same host share a query lease and cache, kept separately for each Claude config directory; switching `CLAUDE_CONFIG_DIR` clears the previous account's reading and queries again. |
 | Codex | Official Codex App Server with local session events as a fallback | Query at the refresh interval (one minute by default) and on manual refresh. A manual refresh can query Codex while the other providers are still checking. |
 
 If the bundled Claude Code CLI cannot start, AI Usage can try the official native
