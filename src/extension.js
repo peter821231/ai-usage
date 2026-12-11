@@ -96,7 +96,7 @@ class Monitor {
         if (this.disposed) return Promise.resolve();
         if (this.inFlight) {
             return force
-                ? Promise.all([this.inFlight, this.readAntigravity(force), this.readCodex()]).then(() => undefined)
+                ? Promise.all([this.inFlight, this.readAntigravity(force), this.readCodex(), this.readClaude(force)]).then(() => undefined)
                 : this.inFlight;
         }
         this.inFlight = Promise.allSettled([this.readAntigravity(force), this.readCodex(), this.readClaude(force)])
@@ -206,8 +206,16 @@ class Monitor {
         s.checkedAt = Date.now();
         this.render();
     }
-    async readClaude(force) {
+    readClaude(force = false) {
         if (!cfg.get('claudeCode.enable', true)) return;
+        if (!this.claudeInFlight) {
+            this.claudeInFlight = this.updateClaude(force).finally(() => {
+                this.claudeInFlight = null;
+            });
+        }
+        return this.claudeInFlight;
+    }
+    async updateClaude(force) {
         const s = this.snapshots.claude;
         try {
             const official = vscode.extensions.getExtension('anthropic.claude-code');
